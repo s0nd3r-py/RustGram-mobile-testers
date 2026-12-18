@@ -1,8 +1,9 @@
 # RustGram device QA — 2026-12-18
 
 Status: baseline collected; [draft fix PR #22](https://github.com/s0nd3r-py/RustGram-Android/pull/22)
-is available. [Final build 50289398929](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/50289398929)
-targets `ab5bc063a1fd1fb8159a7d39a831b45ff2b84ba1`; matching device acceptance remains pending.
+is available. [Build 50289398929](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/50289398929)
+targeted `ab5bc063a1fd1fb8159a7d39a831b45ff2b84ba1` but failed host verification;
+APK compilation was skipped and matching device acceptance remains pending.
 
 [Baseline run 50278373589](https://github.com/s0nd3r-py/RustGram-mobile-testers/actions/runs/50278373589)
 launched 20 separate API 34 Google APIs x86_64 emulators, using ARM64 translation.
@@ -85,6 +86,12 @@ Java 17 syntax checks pass for all three UI files. Both changed workflows parse;
 WRAP_CONTENT binding and dependent-row rebuilding were traced through the actual
 adapter. These checks do not establish Android rendering or complete symbol resolution.
 No Android device was connected at final host verification.
+
+Build `50289398929` passed the presence regression but failed compiling the
+choice-sheet syntax helper: it assumed Gradle's relocated IntelliJ packages,
+whereas CI uses the standalone Kotlin distribution's original package names.
+The helper is being corrected and checked with both compiler distributions.
+No APK was produced or emulator run dispatched from this failed build.
 
 Pending acceptance: final fixed APK compilation, repeated device coverage,
 real-account settings crash reproduction, visual and gesture review, usable

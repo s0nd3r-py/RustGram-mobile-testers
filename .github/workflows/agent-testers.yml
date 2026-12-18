@@ -10,10 +10,10 @@ on:
     inputs:
       android_personas:
         description: Android personas from personas.json (comma-separated, all = every Android persona, none = skip Android)
-        default: "anna,malik"
+        default: "all"
       ios_personas:
         description: iOS personas from personas.json (comma-separated, all = every iOS persona, none = skip iOS)
-        default: "clara,jonas"
+        default: "none"
       web_personas:
         description: Web personas from personas.json, a phone's browser on web_url (comma-separated, all = every web persona, none = skip the web)
         default: "none"
@@ -22,19 +22,19 @@ on:
         default: ""
       app_dir:
         description: App folder (where package.json is)
-        default: demo-app
+        default: .
       app_id:
         description: Android package / iOS bundle id (if a platform uses another id, the one inside its built app is used)
-        default: com.example.tinytodo
+        default: me.s0nd3r.rustgram
       framework:
         description: auto, flutter, expo, react-native, capacitor, nativescript, kmp, native or maui
         default: auto
       android_build:
         description: "Custom Android build command or prebuilt download (optional, then set apk_path)"
-        default: ""
+        default: "curl --fail --location --proto '=https' https://github.com/s0nd3r-py/RustGram-Android/releases/download/build-269/RustGram-0.1.0-universal.apk -o rustgram-qa.apk"
       apk_path:
         description: Path of the .apk produced by android_build
-        default: ""
+        default: rustgram-qa.apk
       ios_build:
         description: "Custom iOS build command or prebuilt download (optional, then set ios_app_path)"
         default: ""
@@ -46,13 +46,13 @@ on:
         default: ""
       source_repo:
         description: owner/name of the app repo (empty = this repo)
-        default: ""
+        default: s0nd3r-py/RustGram-Android
       ref:
         description: Branch, tag or full SHA of the app repo (empty = default branch)
-        default: ""
+        default: cd5611499b2fd48422970f3ab0f6f386dfb2bf34
       brief:
         description: Agent brief file
-        default: AGENT_BRIEF.md
+        default: briefs/rustgram.md
       bug_report:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
@@ -68,7 +68,7 @@ on:
       record_video:
         description: Record each phone's screen (encrypted with the results)
         type: boolean
-        default: false
+        default: true
       replay_path:
         description: "Experimental, Android: after each agent, replay its path on the same phone with no model (docs/replay.md)"
         type: boolean
@@ -249,7 +249,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 10   # model usage: see "Costs and limits" in the README
+      max-parallel: 20   # model usage: see "Costs and limits" in the README
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.android) }}
     steps:

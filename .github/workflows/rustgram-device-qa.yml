@@ -1,0 +1,114 @@
+name: RustGram 20 emulator checks
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: RustGram source revision containing the QA lane instrumentation
+        default: omos/qa-hardening
+      app_run:
+        description: Optional RustGram build run ID; empty tests the published build-269 baseline
+        default: ''
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: s0nd3r-py/RustGram-Android
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build instrumentation and fetch target APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_RUN: ${{ inputs.app_run }}
+          RELEASE_STORE_PASSWORD: android
+          RELEASE_KEY_PASSWORD: android
+          RELEASE_KEY_ALIAS: qa
+        run: |
+          mkdir -p TMessagesProj/config device-app prepared
+          keytool -genkeypair -keystore TMessagesProj/config/release.keystore -storepass android -keypass android -alias qa -dname CN=Disposable-QA -keyalg RSA -validity 7 -noprompt
+          bash gradlew -p Tools/style-device assembleRelease --no-daemon
+          if [[ -n "$APP_RUN" ]]; then
+            gh run download "$APP_RUN" --repo s0nd3r-py/RustGram-Android --name RustGram-Release-APK --dir device-app
+          else
+            gh release download build-269 --repo s0nd3r-py/RustGram-Android --pattern '*-arm64-v8a.apk' --dir device-app
+          fi
+          mapfile -t apks < <(find device-app -name '*-arm64-v8a.apk')
+          [[ ${#apks[@]} == 1 ]]
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" sign --ks TMessagesProj/config/release.keystore --ks-key-alias qa --ks-pass pass:android --key-pass pass:android --out prepared/app.apk "${apks[0]}"
+          cp Tools/style-device/build/outputs/apk/release/*.apk prepared/probe.apk
+          git rev-parse HEAD > prepared/harness-source.txt
+          printf 'app_run=%s\nbaseline_release=build-269-if-app-run-empty\nmodel_agents=BLOCKED-provider-region_unavailable\n' "$APP_RUN" > prepared/provenance.txt
+          sha256sum prepared/*.apk > prepared/apk-sha256.txt
+      - id: plan
+        name: Assign twenty independent device lanes
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          names = ['main-settings','chat-settings','privacy','notifications','data-storage','folders','sessions','power-saving','language','appearance','chat-preferences','profile-preferences','banner-activity','rust-engine','plugins','theme-picker','profile','chat','dialogs','sheets']
+          styles = [2,3,1,3,2,1,3,2,1,3,2,1,3,2,1,3,2,3,1,3]
+          rows = [{'lane':i+1,'name':n,'style':styles[i],'font':2.0 if i in (0,8,16) else 1.15 if i%3==0 else 1.0,'dark':i%2==1} for i,n in enumerate(names)]
+          assert len(rows)==20
+          print('matrix='+json.dumps({'include':rows}))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-prepared
+          path: prepared/
+          retention-days: 3
+  device:
+    name: ${{ matrix.lane }} - ${{ matrix.name }} - style ${{ matrix.style }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa-prepared
+          path: prepared
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Production UI probe on a separate offline emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          QA_LANE: ${{ matrix.lane }}
+          QA_STYLE: ${{ matrix.style }}
+          QA_FONT: ${{ matrix.font }}
+          QA_DARK: ${{ matrix.dark }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 3072
+          script: bash scripts/android/device_lane.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-${{ matrix.lane }}-${{ matrix.name }}
+          path: device-results/
+          if-no-files-found: warn
+          retention-days: 14

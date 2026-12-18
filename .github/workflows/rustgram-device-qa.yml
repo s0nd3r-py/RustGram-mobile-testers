@@ -6,8 +6,8 @@ on:
         description: RustGram source revision containing the QA lane instrumentation
         default: omos/qa-hardening
       app_run:
-        description: Optional RustGram build run ID; empty tests the published build-269 baseline
-        default: ''
+        description: Successful manual RustGram build run ID with preserved probe reflection targets
+        required: true
 permissions:
   contents: read
   actions: read
@@ -41,21 +41,40 @@ jobs:
           RELEASE_KEY_ALIAS: qa
         run: |
           mkdir -p TMessagesProj/config device-app prepared
+          [[ "$APP_RUN" =~ ^[0-9]+$ ]]
+          gh run view "$APP_RUN" --repo s0nd3r-py/RustGram-Android --json headSha,status,conclusion > prepared/app-build.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          build = json.loads(Path('prepared/app-build.json').read_text())
+          assert build['status'] == 'completed' and build['conclusion'] == 'success', build
+          PY
           keytool -genkeypair -keystore TMessagesProj/config/release.keystore -storepass android -keypass android -alias qa -dname CN=Disposable-QA -keyalg RSA -validity 7 -noprompt
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
           gradle -p Tools/style-device assembleRelease --no-daemon
-          if [[ -n "$APP_RUN" ]]; then
-            gh run download "$APP_RUN" --repo s0nd3r-py/RustGram-Android --name RustGram-Release-APK --dir device-app
-          else
-            gh release download build-269 --repo s0nd3r-py/RustGram-Android --pattern '*-arm64-v8a.apk' --dir device-app
-          fi
+          gh run download "$APP_RUN" --repo s0nd3r-py/RustGram-Android --name RustGram-Release-APK --dir device-app
           mapfile -t apks < <(find device-app -name '*-arm64-v8a.apk')
           [[ ${#apks[@]} == 1 ]]
+          python3 - "${apks[0]}" <<'PY'
+          import hashlib
+          import sys
+          import zipfile
+          from pathlib import Path
+          apk = Path(sys.argv[1])
+          descriptor = b'Lorg/telegram/ui/ActionBar/BaseFragment;'
+          with zipfile.ZipFile(apk) as archive:
+              dex = [(name, archive.read(name)) for name in archive.namelist()
+                     if name.startswith('classes') and name.endswith('.dex')]
+          assert any(descriptor in data for _, data in dex), 'APK lacks probe target BaseFragment; rebuild with disposable probe rules'
+          Path('prepared/app-input-sha256.txt').write_text(hashlib.sha256(apk.read_bytes()).hexdigest() + '\n')
+          Path('prepared/app-dex-sha256.txt').write_text(''.join(
+              hashlib.sha256(data).hexdigest() + '  ' + name + '\n' for name, data in dex))
+          PY
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$signer" sign --ks TMessagesProj/config/release.keystore --ks-key-alias qa --ks-pass pass:android --key-pass pass:android --out prepared/app.apk "${apks[0]}"
           cp Tools/style-device/build/outputs/apk/release/*.apk prepared/probe.apk
           git rev-parse HEAD > prepared/harness-source.txt
-          printf 'app_run=%s\nbaseline_release=build-269-if-app-run-empty\nmodel_agents=BLOCKED-provider-region_unavailable\n' "$APP_RUN" > prepared/provenance.txt
+          printf 'app_run=%s\nmodel_agents=BLOCKED-provider-region_unavailable\n' "$APP_RUN" > prepared/provenance.txt
           sha256sum prepared/*.apk > prepared/apk-sha256.txt
       - id: plan
         name: Assign twenty independent device lanes

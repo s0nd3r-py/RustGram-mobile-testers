@@ -8,7 +8,9 @@ launched 20 separate API 34 Google APIs x86_64 emulators, using ARM64 translatio
 These were deterministic instrumentation scenarios, not successful model-driven testers.
 OmniAI requests from the hosted runners returned HTTP 403, `region_unavailable`.
 
-The APK was published build-269, re-signed with a disposable instrumentation key.
+The APK came from CI run `50158485365`, re-signed with a disposable instrumentation key.
+Earlier versions of this report incorrectly identified it as published build-269;
+the prepare log's `APP_RUN=50158485365` establishes the actual input.
 Its tested SHA256 was `4b9e13f7236e5c998aaf80fc5eaad9981b67b6dc45615571c7d0960ade15721a`.
 The probe SHA256 was `9e85c7cc4a5f728578bd497ea40549ee98777f30030f7e2e92ea1806d94ebe64`.
 Workflow revision: `008f473af1d9ecfc3ca2bd4c717b7fb0a4f6d79c`.
@@ -37,7 +39,7 @@ profile label measurement, launcher icon selection and support-screen rows.
 [Build 50278594505](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/50278594505)
 passed host verification but initially stopped before app compilation because
 the public SIMDe clone returned HTTP 403 in the arm64 native job. The same run's
-arm32 job fetched that dependency successfully; the failed jobs were retried.
+arm32 job fetched that dependency successfully; the retry completed successfully.
 
 Second batch `6fb2c72e7065c420d60da8570405d9748008f477` adds cache-before-notify
 activity refresh, scoped delayed detection, permission-return refresh, profile
@@ -45,27 +47,35 @@ mask/avatar/gift corrections and coordinated Material sheet dismissal.
 Focused host checks passed, including 20,685 banner composition assertions and
 compiled choice-sheet lifecycle replay. These do not prove Android rendering.
 [Matching build 50283136958](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/50283136958)
-is in progress.
+completed successfully. It predates the toolbar/activity redesign and the QA
+branch's probe-preservation rule, so a new build is required for device acceptance.
 
 [Baseline rerun 50283136828](https://github.com/s0nd3r-py/RustGram-mobile-testers/actions/runs/50283136828)
 used the second batch's repaired probe with published build-269. All 20 jobs
 failed; observed instrumentation output reports `ClassNotFoundException` for
 `org.telegram.ui.ActionBar.BaseFragment` before screen coverage. APK/probe
-compatibility is under investigation; this is not evidence of 20 app crashes.
-The workflow
-records the exact source SHA. Updated isolation preserves only root adbd TCP
+compatibility failed because public build-269 does not retain that reflection
+target. The earlier baseline used a different CI artifact. Newer QA-branch
+builds also needed inclusion in the workflow's disposable probe-preservation
+condition. Both input selection and that condition are being corrected; no
+runtime probe workaround is needed. This is not evidence of 20 app crashes.
+The workflow records the exact source SHA. Updated isolation preserves only root adbd TCP
 replies while rejecting other outbound traffic; fixture repairs address R8
-constants, current-user prerequisites and preview resources. The rerun validates
-the harness repairs, not the app fixes. A later run must specify `app_run` from
-the successful matching app build.
+constants, current-user prerequisites and preview resources. The incompatible
+APK prevented this rerun from validating those repairs. Future runs require `app_run` from a
+successful compatible CI build, record its source and DEX hashes, and reject a
+missing BaseFragment target during preparation before starting 20 emulators.
 
 Visual inspection of 15 baseline screenshots confirmed iOS settings rows
 crossing the fixed title/back-button area while scrolling (lane 11, pass 6,
-scroll 1 and 3); a narrow repair is under investigation. Material choice stills
+scroll 1 and 3); a narrow repair now passes extracted drawing-geometry checks,
+with Android rendering still pending. The banner/activity hierarchy has also
+been refined with a compact preview and separate activity-source groups; its
+Java syntax passes, while Android measurement remains pending. Material choice stills
 showed rounded bottom selection clipping, but cannot establish transient pressed
 states or animation quality.
 
-Pending acceptance: matching fixed APK compilation, repeated device coverage,
+Pending acceptance: final fixed APK compilation, repeated device coverage,
 real-account settings crash reproduction, visual and gesture review, usable
 frame metrics, permission-return behavior, live remote activity and NFT gifts.
 The settings crash and reported iOS bubble leak are not confirmed fixed.

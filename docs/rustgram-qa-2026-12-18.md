@@ -48,7 +48,11 @@ compiled choice-sheet lifecycle replay. These do not prove Android rendering.
 is in progress.
 
 [Baseline rerun 50283136828](https://github.com/s0nd3r-py/RustGram-mobile-testers/actions/runs/50283136828)
-uses the second batch's repaired probe with published build-269. The workflow
+used the second batch's repaired probe with published build-269. All 20 jobs
+failed; observed instrumentation output reports `ClassNotFoundException` for
+`org.telegram.ui.ActionBar.BaseFragment` before screen coverage. APK/probe
+compatibility is under investigation; this is not evidence of 20 app crashes.
+The workflow
 records the exact source SHA. Updated isolation preserves only root adbd TCP
 replies while rejecting other outbound traffic; fixture repairs address R8
 constants, current-user prerequisites and preview resources. The rerun validates

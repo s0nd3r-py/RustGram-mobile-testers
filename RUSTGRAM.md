@@ -5,6 +5,11 @@ screen recordings enabled, and `briefs/rustgram.md`. Source/APK defaults are pin
 to RustGram build-269, commit cd5611499b2fd48422970f3ab0f6f386dfb2bf34.
 This tests the published APK, not uncommitted local changes.
 
+For the actual 20-emulator baseline, failure classification and current limits,
+see [the December 18 evidence report](docs/rustgram-qa-2026-12-18.md).
+The separate `rustgram-device-qa.yml` workflow runs deterministic offline probes;
+it does not use the model-driven template described below.
+
 ## One-time owner setup
 
 Run `bash setup.sh` here in your own terminal. Enter the model credential only
@@ -55,7 +60,6 @@ Open the full localhost URL with token printed by the dashboard. Results are
 in `runs/RUN_ID/SUMMARY.md`; per-persona folders contain recordings and evidence.
 The map shows reached screens, not proof of complete app coverage.
 
-`screen.py` clears logcat after each screenshot, retaining only a short displayed
-error tail. The brief requests full log capture before the screenshot when a
-failure is suspected. Continuous crash/ANR/native evidence collection is not yet
-guaranteed by this harness. No runtime findings have been confirmed by setup.
+The direct OpenAI-compatible runner and deterministic device workflow capture
+continuous logcat separately from screenshots. Device loss can still truncate
+logs and recordings; inspect per-lane outcomes before claiming coverage.

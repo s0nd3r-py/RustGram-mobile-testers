@@ -110,6 +110,12 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 3072
           script: bash scripts/android/device_lane.sh
+      - name: Capture host kernel evidence after device failure
+        if: failure()
+        run: |
+          mkdir -p device-results
+          # The guest cannot explain a vanished host emulator/console listener.
+          timeout 10s sudo -n dmesg > device-results/host-kernel.txt 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

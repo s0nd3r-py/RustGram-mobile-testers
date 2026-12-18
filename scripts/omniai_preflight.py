@@ -27,7 +27,7 @@ def main():
         'max_completion_tokens': 1024,
     }
     request = urllib.request.Request(os.environ.get('LLM_BASE_URL', 'https://sub.omniai.cc/v1').rstrip('/') + '/chat/completions',
-        data=json.dumps(payload).encode(), headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + os.environ['LLM_API_KEY']})
+        data=json.dumps(payload).encode(), headers={'Content-Type': 'application/json', 'User-Agent': 'OpenAI/Python', 'Authorization': 'Bearer ' + os.environ['LLM_API_KEY']})
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
             data = json.load(response)
@@ -36,6 +36,17 @@ def main():
         print('PASS: gpt-6.1-sol image input and structured tool output')
     except urllib.error.HTTPError as exc:
         print('FAIL: provider HTTP status', exc.code)
+        print('Response format:', 'json' if 'json' in exc.headers.get('Content-Type', '') else 'non-json')
+        try:
+            error = json.loads(exc.read(16384)).get('error', {})
+            # Log only protocol error categories, never arbitrary response messages.
+            import re
+            for field in ('type', 'code'):
+                value = error.get(field)
+                if isinstance(value, str) and re.fullmatch(r'[a-zA-Z_0-9.-]{1,80}', value):
+                    print('Provider error ' + field + ':', value)
+        except Exception:
+            pass
         raise SystemExit(1) from None
     except Exception as exc:
         print('FAIL: provider protocol/vision/tool check', type(exc).__name__)

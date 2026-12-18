@@ -1,0 +1,19 @@
+name: OmniAI model preflight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check vision and tool calls
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: https://sub.omniai.cc/v1
+          MODEL: gpt-6.1-sol
+        run: python3 scripts/omniai_preflight.py

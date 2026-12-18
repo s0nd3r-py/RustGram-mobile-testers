@@ -1,9 +1,8 @@
 # RustGram device QA — 2026-12-18
 
 Status: baseline collected; [draft fix PR #22](https://github.com/s0nd3r-py/RustGram-Android/pull/22)
-is available. [Build 50289398929](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/50289398929)
-targeted `ab5bc063a1fd1fb8159a7d39a831b45ff2b84ba1` but failed host verification;
-APK compilation was skipped and matching device acceptance remains pending.
+is available. [Combined build 50294235511](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/50294235511)
+targets `84d8225a3df3edc8bc31598e787e4ac44801147c`; matching device acceptance remains pending.
 
 [Baseline run 50278373589](https://github.com/s0nd3r-py/RustGram-mobile-testers/actions/runs/50278373589)
 launched 20 separate API 34 Google APIs x86_64 emulators, using ARM64 translation.
@@ -90,8 +89,25 @@ No Android device was connected at final host verification.
 Build `50289398929` passed the presence regression but failed compiling the
 choice-sheet syntax helper: it assumed Gradle's relocated IntelliJ packages,
 whereas CI uses the standalone Kotlin distribution's original package names.
-The helper is being corrected and checked with both compiler distributions.
+The helper now detects the available package layout. The full syntax check and
+seven lifecycle groups pass with both Gradle embedded Kotlin 2.0.21 and the
+official standalone Kotlin 2.3.21 distribution (archive checksum verified).
 No APK was produced or emulator run dispatched from this failed build.
+
+Compiler-helper repair `05fe5d4cb77e39555b56667e5271a11c7317ff8d` is pushed.
+Its intermediate build `50293341231` was cancelled to incorporate the separately
+reviewed send-as reaction fix before the final APK and 20-device dispatch.
+
+The two commits from [PR #23](https://github.com/s0nd3r-py/RustGram-Android/pull/23)
+are integrated as `754ac8478` and `84d8225a3`. Recent-row cleanup now uses the
+same selected sender identity as insertion, including forwarded thread routing.
+Paid rows and other peer rows are preserved. Parent CI `50293309490` demonstrated
+the candidate test failing against baseline `ab5bc063a` and passing against
+`ca5edd933`; the combined source independently passes 35,035 extracted production
+assertions. The integrated three files match the reviewed parent revision exactly,
+and the tested compiler-helper repair is unchanged. The additional specialist
+review could not execute because its service was unavailable; direct source review
+and retained test/CI evidence support this integration, not a successful specialist run.
 
 Pending acceptance: final fixed APK compilation, repeated device coverage,
 real-account settings crash reproduction, visual and gesture review, usable

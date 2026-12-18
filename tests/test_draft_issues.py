@@ -1,6 +1,6 @@
 """scripts/draft_issues.py: turns SUMMARY.md findings into draft GitHub issues locally,
 tested offline with a stand-in for the GitHub CLI on PATH."""
-import json, os, stat, subprocess, sys, tempfile, unittest
+import json, os, shutil, stat, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -49,9 +49,16 @@ class DraftIssuesEndToEnd(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
+        # Exercise the actual CLI and persona loader against canonical samples,
+        # without replacing the app's runtime Android personas.
+        self.scripts = self.root / "scripts"
+        self.scripts.mkdir()
+        for name in ("summarize.py", "draft_issues.py"):
+            shutil.copyfile(ROOT / "scripts" / name, self.scripts / name)
+        shutil.copyfile(ROOT / "tests/fixtures/personas.json", self.root / "personas.json")
         self.run_dir = self.root / "run-123"
         write_run(self.run_dir, RUN_FINDINGS)
-        proc = subprocess.run([sys.executable, str(ROOT / "scripts/summarize.py"), str(self.run_dir)],
+        proc = subprocess.run([sys.executable, str(self.scripts / "summarize.py"), str(self.run_dir)],
                               env=dict(os.environ, SUMMARY_GROUPING="0"), capture_output=True, text=True, check=True)
         self.summary_path = self.run_dir / "SUMMARY.md"
         self.summary_path.write_text(proc.stdout, encoding="utf-8")
@@ -69,7 +76,7 @@ class DraftIssuesEndToEnd(unittest.TestCase):
 
     def run_cli(self, *cli_args, stdin_text="", env_extra=None, cwd=None):
         env = dict(self.env, **(env_extra or {}))
-        return subprocess.run([sys.executable, str(ROOT / "scripts/draft_issues.py"), *cli_args],
+        return subprocess.run([sys.executable, str(self.scripts / "draft_issues.py"), *cli_args],
                               input=stdin_text, env=env, cwd=cwd, capture_output=True, text=True)
 
     def read_gh_calls(self):

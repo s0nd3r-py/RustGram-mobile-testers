@@ -9,7 +9,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PERSONAS = json.loads((ROOT / "personas.json").read_text(encoding="utf-8"))
+FIXTURES = ROOT / "tests/fixtures"
+# Generic multi-platform behavior uses canonical examples, independent of this
+# application's Android-only runtime matrix.
+PERSONAS = json.loads((FIXTURES / "personas.json").read_text(encoding="utf-8"))
+RUNTIME_PERSONAS = json.loads((ROOT / "personas.json").read_text(encoding="utf-8"))
 WORKFLOW = (ROOT / ".github/workflows/agent-testers.yml").read_text(encoding="utf-8")
 # Values `xcrun simctl ui <udid> content_size` accepts
 IOS_TEXT_SIZES = {"extra-small", "small", "medium", "large", "extra-large", "extra-extra-large",
@@ -20,12 +24,12 @@ COLOR_FILTERS = ("protanopia", "deuteranopia", "tritanopia")
 NETWORK_CONDITIONS = ("slow", "flaky")
 
 
-def matrix(platform, personas, cwd=ROOT):
+def matrix(platform, personas, cwd=FIXTURES):
     env = dict(os.environ, PLATFORM=platform, PERSONAS=personas)
     return subprocess.run([sys.executable, str(ROOT / "scripts/matrix.py")], cwd=cwd, env=env, capture_output=True, text=True)
 
 
-def rows(platform, personas, cwd=ROOT):
+def rows(platform, personas, cwd=FIXTURES):
     out = matrix(platform, personas, cwd=cwd)
     if out.returncode:
         raise AssertionError(out.stderr)
@@ -40,6 +44,14 @@ def job(name):
 
 
 class Matrix(unittest.TestCase):
+    def test_runtime_matrix_keeps_exactly_twenty_android_lanes(self):
+        self.assertEqual(len(RUNTIME_PERSONAS), 20)
+        self.assertEqual({p["platform"] for p in RUNTIME_PERSONAS}, {"android"})
+        self.assertEqual([r["persona"] for r in rows("android", "all", cwd=ROOT)],
+                         [p["id"] for p in RUNTIME_PERSONAS])
+        self.assertEqual(rows("ios", "all", cwd=ROOT), [])
+        self.assertEqual(rows("web", "all", cwd=ROOT), [])
+
     def test_all_takes_every_persona_of_the_platform(self):
         for platform in ("android", "ios", "web"):
             expected = [p["id"] for p in PERSONAS if p["platform"] == platform]
@@ -197,13 +209,13 @@ class Matrix(unittest.TestCase):
 
 class Personas(unittest.TestCase):
     def test_ids_are_unique_and_simple(self):
-        ids = [p["id"] for p in PERSONAS]
+        ids = [p["id"] for p in PERSONAS + RUNTIME_PERSONAS]
         self.assertEqual(len(ids), len(set(ids)))
         for pid in ids:
             self.assertRegex(pid, r"^[a-z][a-z0-9_-]*$")
 
     def test_each_persona_is_complete(self):
-        for p in PERSONAS:
+        for p in PERSONAS + RUNTIME_PERSONAS:
             with self.subTest(p["id"]):
                 self.assertIn(p["platform"], ("android", "ios", "web"))
                 for key in ("profile", "goal", "locale", "device"):
@@ -214,7 +226,7 @@ class Personas(unittest.TestCase):
                 self.assertIn(p["device"]["theme"], ("light", "dark"))
 
     def test_devices_use_values_the_emulators_accept(self):
-        for p in PERSONAS:
+        for p in PERSONAS + RUNTIME_PERSONAS:
             d = p["device"]
             with self.subTest(p["id"]):
                 for key in ("increase_contrast", "reduce_motion"):

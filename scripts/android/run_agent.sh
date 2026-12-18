@@ -4,8 +4,63 @@
 # installs the app and hands the emulator to Claude Code. The agent's output
 # goes to results/ (encrypted later), never to the public log.
 set -uo pipefail
-adb wait-for-device
-mkdir -p "results/$PERSONA"
+# All runtime evidence is private until the parent's artifact encryption step.
+umask 077
+[[ "${PERSONA:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$ ]] || { echo 'status=BLOCKED setup=invalid_persona'; exit 1; }
+OUT="results/$PERSONA"
+[ ! -L results ] && [ ! -L "$OUT" ] || { echo 'status=BLOCKED setup=unsafe_output'; exit 1; }
+mkdir -p "$OUT" || exit 1
+for artifact in logcat-before.txt logcat-continuous.txt logcat-errors.txt logcat-after.txt install.txt launch.txt runner-final.png runner-final.xml exit-info.txt runner-output.txt runner-errors.txt video; do
+  [ ! -L "$OUT/$artifact" ] || { echo 'status=BLOCKED setup=unsafe_output'; exit 1; }
+done
+CODE=0
+REC=""
+LOGCAT_PID=""
+RUNNER_FAILURE=runner_setup_failure
+STOP_REC="$PWD/$OUT/recording-stop-$$"
+REC_PREFIX="rec_${PERSONA}_$$"
+stop_recording() {
+  if [ -n "$REC" ]; then
+    touch "$STOP_REC"
+    adb shell pkill -INT screenrecord >/dev/null 2>&1 || true
+    sleep 4
+    kill "$REC" 2>/dev/null || true
+    wait "$REC" 2>/dev/null || true
+    REC=""
+    mkdir -p "$OUT/video"
+    while IFS= read -r f; do
+      case "$f" in "$REC_PREFIX"_[0-9][0-9].mp4) adb pull "/data/local/tmp/$f" "$OUT/video/" >/dev/null 2>&1 || true ;; esac
+    done < <(adb shell ls /data/local/tmp/ 2>/dev/null | tr -d '\r')
+  fi
+}
+cleanup() {
+  local status=$?
+  trap - EXIT INT TERM
+  stop_recording
+  if [ -n "$LOGCAT_PID" ]; then
+    if ! kill -0 "$LOGCAT_PID" 2>/dev/null; then
+      if [ "$status" -eq 0 ]; then status=1; RUNNER_FAILURE=logcat_failure; fi
+    fi
+    adb logcat -b all -d -v threadtime > "$OUT/logcat-after.txt" 2>> "$OUT/logcat-errors.txt" || true
+    adb shell dumpsys activity exit-info "$APP_ID" > "$OUT/exit-info.txt" 2>/dev/null || true
+    # Capture terminal evidence without screen.py clearing the buffers again.
+    adb exec-out screencap -p > "$OUT/runner-final.png" 2>/dev/null || true
+    adb shell uiautomator dump /data/local/tmp/runner-final.xml >/dev/null 2>&1 || true
+    adb exec-out cat /data/local/tmp/runner-final.xml > "$OUT/runner-final.xml" 2>/dev/null || true
+    kill "$LOGCAT_PID" 2>/dev/null || true
+    wait "$LOGCAT_PID" 2>/dev/null || true
+  fi
+  if [ "$status" -ne 0 ] && [ "${AGENT_BACKEND:-claude}" = openai ] && { [ ! -s "$OUT/findings.json" ] || [ "$RUNNER_FAILURE" = logcat_failure ]; }; then
+    python3 scripts/android/openai_agent.py --persona "$PERSONA" --record-failure "$RUNNER_FAILURE" \
+      >> "$OUT/runner-output.txt" 2>> "$OUT/runner-errors.txt" || true
+  fi
+  echo "status=finished exit=$status"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'RUNNER_FAILURE=runner_interrupted; exit 130' INT
+trap 'RUNNER_FAILURE=runner_interrupted; exit 143' TERM
+adb wait-for-device || exit 1
 # 1. Blocked hosts must not resolve to a real IP from inside the emulator
 for h in $BLOCK_HOSTS; do
   ip=$(adb shell ping -c 1 -W 2 "$h" 2>&1 | head -1 | grep -oE '\(([0-9]{1,3}\.){3}[0-9]{1,3}\)' | tr -d '()')
@@ -28,7 +83,19 @@ export APP_ID
 # named `x; id` would run `id` on the emulator, as root when `adb root` ran above.
 # scripts/device_state.py already refuses such a value; the same rule applies here.
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid app id from the APK or app_id: refusing to pass it to adb"; exit 1 ;; esac
-adb install -r -g app.apk || adb install -r app.apk
+if [ "${AGENT_BACKEND:-claude}" = openai ] && [ "$APP_ID" != me.s0nd3r.rustgram ]; then
+  echo 'status=BLOCKED setup=wrong_app'; exit 1
+fi
+# Start the continuous reader before installation/first launch; screen.py's -c
+# cannot erase bytes already written to this file by the independent reader.
+adb logcat -b all -d -v threadtime > "$OUT/logcat-before.txt" 2> "$OUT/logcat-errors.txt" || { RUNNER_FAILURE=logcat_failure; exit 1; }
+adb logcat -b all -v threadtime > "$OUT/logcat-continuous.txt" 2>> "$OUT/logcat-errors.txt" &
+LOGCAT_PID=$!
+sleep 1
+kill -0 "$LOGCAT_PID" 2>/dev/null || { RUNNER_FAILURE=logcat_failure; exit 1; }
+if ! { adb install -r -g app.apk || adb install -r app.apk; } > "$OUT/install.txt" 2>&1; then
+  RUNNER_FAILURE=install_failure; exit 1
+fi
 adb shell settings put system font_scale "${FONT_SCALE:-1.0}"
 [ "${THEME:-light}" = dark ] && adb shell cmd uimode night yes
 # High contrast text and color blindness filter. Animations are already off on every emulator (disable-animations in the workflow).
@@ -61,8 +128,13 @@ if [ -n "${NETWORK:-}" ]; then
   fi
 fi
 adb emu geo fix "${GEO#*,}" "${GEO%,*}" >/dev/null 2>&1   # longitude first
-adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-adb logcat -c; sleep 5
+if ! { adb shell am force-stop "$APP_ID" && adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1; } > "$OUT/launch.txt" 2>&1; then
+  RUNNER_FAILURE=cold_launch_failure; exit 1
+fi
+sleep 5
+if ! adb shell pidof "$APP_ID" >> "$OUT/launch.txt" 2>&1; then
+  RUNNER_FAILURE=cold_launch_failure; exit 1
+fi
 # map=changes: what changed since the kept map of this app, with no model. The robot maps the app
 # (scripts/android/crawl.py), scripts/map_diff.py compares it with traces/<app>/map.json, then the
 # kept traces of replay_traces, if any, replay once each below: a trace that still passes went
@@ -93,17 +165,15 @@ if [ -n "${REPLAY_TRACES:-}" ]; then
   exit 0
 fi
 # 4. Optional screen recording, kept in results/ (encrypted like the rest)
-REC=""
 if [ "${RECORD_VIDEO:-false}" = true ]; then
   adb shell settings put system show_touches 1
   SZ=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); W=${SZ%x*}; H=${SZ#*x}
   RW=$((W * 2 / 3 / 16 * 16)); RH=$((H * RW / W / 16 * 16))   # 2/3 size, multiples of 16 for the encoder
-  rm -f /tmp/stop-rec
   # screenrecord stops at 180 s: chain files until the agent is done
   ( i=0; opt="--size ${RW}x${RH}"
-    while [ ! -f /tmp/stop-rec ] && [ $i -lt 40 ]; do
+    while [ ! -f "$STOP_REC" ] && [ $i -lt 40 ]; do
       i=$((i + 1)); t0=$(date +%s)
-      adb shell screenrecord $opt --bit-rate 4000000 --time-limit 180 "/data/local/tmp/rec_$(printf %02d $i).mp4"   # out of the shared storage: the app's gallery would show it
+      adb shell screenrecord $opt --bit-rate 4000000 --time-limit 180 "/data/local/tmp/${REC_PREFIX}_$(printf %02d $i).mp4" >/dev/null 2>&1   # out of the shared storage: the app's gallery would show it
       [ $(($(date +%s) - t0)) -lt 3 ] && opt=""   # size refused: native size
     done ) &
   REC=$!
@@ -162,6 +232,15 @@ case "${MAP:-none}" in
     fi
     python3 scripts/map_stats.py "results/$PERSONA" --agent-output results/agent-output.json --haiku-output results/agent-output-haiku.json || true ;;
   *)
+    if [ "${AGENT_BACKEND:-claude}" = openai ]; then
+      # The OpenAI runner owns its action log and does not load Anthropic config.
+      python3 scripts/android/openai_agent.py --persona "$PERSONA" \
+        > "$OUT/runner-output.txt" 2> "$OUT/runner-errors.txt"
+      CODE=$?
+      RUNNER_FAILURE=runner_failure
+      python3 scripts/ecr_trace.py "$OUT" --persona "$PERSONA" --app-id "$APP_ID" \
+        >> "$OUT/runner-output.txt" 2>> "$OUT/runner-errors.txt" || true
+    else
     source scripts/llm_env.sh || exit 1
     ECR_ACTION_LOG="$PWD/results/$PERSONA/actions.tsv"
     export ECR_ACTION_LOG
@@ -174,13 +253,10 @@ case "${MAP:-none}" in
     python3 scripts/ecr_trace.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" --agent-output results/agent-output.json || true   # never fails the run
     # When traces are kept for this persona and app (traces/<app>/<persona>/): did the agent reach their last screen?
     python3 scripts/goal_check.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" || true
+    fi
     ;;
 esac
-if [ -n "$REC" ]; then
-  touch /tmp/stop-rec; adb shell pkill -INT screenrecord; sleep 4; kill "$REC" 2>/dev/null
-  mkdir -p "results/$PERSONA/video"
-  for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^rec_'); do adb pull "/data/local/tmp/$f" "results/$PERSONA/video/" >/dev/null 2>&1; done
-fi
+stop_recording
 # 6. Optional: the path just written is replayed on the same phone, with no model (docs/replay.md)
 if [ "${REPLAY_PATH:-false}" = true ]; then
   for d in "results/$PERSONA" "results/$PERSONA"/map-* "results/$PERSONA/agent"; do
@@ -188,3 +264,4 @@ if [ "${REPLAY_PATH:-false}" = true ]; then
   done
 fi
 echo "Agent finished (exit $CODE), $(find "results/$PERSONA" -type f | wc -l) files"
+exit "$CODE"

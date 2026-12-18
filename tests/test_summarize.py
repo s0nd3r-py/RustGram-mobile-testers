@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -181,6 +182,15 @@ class Reproduction(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        # Keep real persona-file loading covered using an isolated package root.
+        # Runtime personas.json belongs to RustGram's twenty Android lanes.
+        package = Path(self.tmp.name) / "sample-package"
+        (package / "scripts").mkdir(parents=True)
+        shutil.copyfile(ROOT / "tests/fixtures/personas.json", package / "personas.json")
+        shutil.copyfile(ROOT / "scripts/summarize.py", package / "scripts/summarize.py")
+        source = mock.patch.object(summarize, "__file__", str(package / "scripts/summarize.py"))
+        source.start()
+        self.addCleanup(source.stop)
         write_run(self.tmp.name, {
             "anna": {"reproduced": "no", "evidence": ["09"], "note": "Every tab opens", "issues": []},
             "layla": {"reproduced": "YES", "evidence": ["04", "05"], "note": "Crash | on Send",

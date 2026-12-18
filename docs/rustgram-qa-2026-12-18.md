@@ -1,7 +1,8 @@
 # RustGram device QA — 2026-12-18
 
 Status: baseline collected; [draft fix PR #22](https://github.com/s0nd3r-py/RustGram-Android/pull/22)
-is available. Fixes await a matching APK and device rerun.
+is available. [Final build 50289398929](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/50289398929)
+targets `ab5bc063a1fd1fb8159a7d39a831b45ff2b84ba1`; matching device acceptance remains pending.
 
 [Baseline run 50278373589](https://github.com/s0nd3r-py/RustGram-mobile-testers/actions/runs/50278373589)
 launched 20 separate API 34 Google APIs x86_64 emulators, using ARM64 translation.
@@ -57,7 +58,7 @@ failed; observed instrumentation output reports `ClassNotFoundException` for
 compatibility failed because public build-269 does not retain that reflection
 target. The earlier baseline used a different CI artifact. Newer QA-branch
 builds also needed inclusion in the workflow's disposable probe-preservation
-condition. Both input selection and that condition are being corrected; no
+condition. Both input selection and that condition are now corrected; no
 runtime probe workaround is needed. This is not evidence of 20 app crashes.
 The workflow records the exact source SHA. Updated isolation preserves only root adbd TCP
 replies while rejecting other outbound traffic; fixture repairs address R8
@@ -74,6 +75,16 @@ been refined with a compact preview and separate activity-source groups; its
 Java syntax passes, while Android measurement remains pending. Material choice stills
 showed rounded bottom selection clipping, but cannot establish transient pressed
 states or animation quality.
+
+Third batch `ab5bc063a1fd1fb8159a7d39a831b45ff2b84ba1` contains that toolbar fix,
+the banner/activity redesign, CI regression wiring and disposable probe preservation.
+The extracted production toolbar methods pass 18 inset/row/overscan geometries
+per screen, with both previous inherited drawing paths independently rejected.
+Java 17 syntax checks pass for all three UI files. Both changed workflows parse;
+110 shell blocks and eight embedded Python programs pass syntax checks. Preview
+WRAP_CONTENT binding and dependent-row rebuilding were traced through the actual
+adapter. These checks do not establish Android rendering or complete symbol resolution.
+No Android device was connected at final host verification.
 
 Pending acceptance: final fixed APK compilation, repeated device coverage,
 real-account settings crash reproduction, visual and gesture review, usable

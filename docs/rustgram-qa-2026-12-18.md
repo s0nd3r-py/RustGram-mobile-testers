@@ -1,6 +1,7 @@
 # RustGram device QA — 2026-12-18
 
-Status: baseline collected; fixes awaiting a matching APK and device rerun.
+Status: baseline collected; [draft fix PR #22](https://github.com/s0nd3r-py/RustGram-Android/pull/22)
+is available. Fixes await a matching APK and device rerun.
 
 [Baseline run 50278373589](https://github.com/s0nd3r-py/RustGram-mobile-testers/actions/runs/50278373589)
 launched 20 separate API 34 Google APIs x86_64 emulators, using ARM64 translation.
@@ -37,6 +38,28 @@ profile label measurement, launcher icon selection and support-screen rows.
 passed host verification but initially stopped before app compilation because
 the public SIMDe clone returned HTTP 403 in the arm64 native job. The same run's
 arm32 job fetched that dependency successfully; the failed jobs were retried.
+
+Second batch `6fb2c72e7065c420d60da8570405d9748008f477` adds cache-before-notify
+activity refresh, scoped delayed detection, permission-return refresh, profile
+mask/avatar/gift corrections and coordinated Material sheet dismissal.
+Focused host checks passed, including 20,685 banner composition assertions and
+compiled choice-sheet lifecycle replay. These do not prove Android rendering.
+[Matching build 50283136958](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/50283136958)
+is in progress.
+
+[Baseline rerun 50283136828](https://github.com/s0nd3r-py/RustGram-mobile-testers/actions/runs/50283136828)
+uses the second batch's repaired probe with published build-269. The workflow
+records the exact source SHA. Updated isolation preserves only root adbd TCP
+replies while rejecting other outbound traffic; fixture repairs address R8
+constants, current-user prerequisites and preview resources. The rerun validates
+the harness repairs, not the app fixes. A later run must specify `app_run` from
+the successful matching app build.
+
+Visual inspection of 15 baseline screenshots confirmed iOS settings rows
+crossing the fixed title/back-button area while scrolling (lane 11, pass 6,
+scroll 1 and 3); a narrow repair is under investigation. Material choice stills
+showed rounded bottom selection clipping, but cannot establish transient pressed
+states or animation quality.
 
 Pending acceptance: matching fixed APK compilation, repeated device coverage,
 real-account settings crash reproduction, visual and gesture review, usable

@@ -28,6 +28,10 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          # Use the downloaded distribution, never the repository's custom wrapper JAR.
+          validate-wrappers: false
       - name: Build instrumentation and fetch target APK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,7 +42,8 @@ jobs:
         run: |
           mkdir -p TMessagesProj/config device-app prepared
           keytool -genkeypair -keystore TMessagesProj/config/release.keystore -storepass android -keypass android -alias qa -dname CN=Disposable-QA -keyalg RSA -validity 7 -noprompt
-          bash gradlew -p Tools/style-device assembleRelease --no-daemon
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          gradle -p Tools/style-device assembleRelease --no-daemon
           if [[ -n "$APP_RUN" ]]; then
             gh run download "$APP_RUN" --repo s0nd3r-py/RustGram-Android --name RustGram-Release-APK --dir device-app
           else
